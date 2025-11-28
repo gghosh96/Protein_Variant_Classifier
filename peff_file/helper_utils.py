@@ -1,4 +1,5 @@
 from utils.sequence_utils import translate_dna   
+import re
 
 # -------------------- Helper Functions --------------------
 
@@ -46,3 +47,41 @@ def compute_coverage(classification):
 def make_peff_header(var_id, gene_name, seq_len, extra_info="unknown"):
     """Return a standard PEFF header string."""
     return f">{var_id} {extra_info} \\PName={gene_name} \\GName={gene_name} \\Length={seq_len}"
+
+def clean_peff_header(peff_entry):
+    """
+    Cleans a single PEFF entry by:
+    - Removing (1|M)
+    - Removing variants beyond protein length
+    """
+    lines = peff_entry.split("\n")
+    header = lines[0]
+
+    # Extract protein length
+    length_match = re.search(r'\\Length=(\d+)', header)
+    protein_length = int(length_match.group(1)) if length_match else None
+
+    # Find VariantSimple section
+    variant_match = re.search(r'\\VariantSimple=((?:\(\d+\|[A-Za-z*+-]\))+)', header)
+    if variant_match:
+        variants_str = variant_match.group(1)
+        variants = re.findall(r'\((\d+)\|([A-Za-z*+-])\)', variants_str)
+
+        new_variants = []
+        for pos, aa in variants:
+            pos_int = int(pos)
+            if pos_int == 1 and aa == "M":
+                continue
+            if protein_length is not None and pos_int > protein_length:
+                continue
+            new_variants.append(f"({pos}|{aa})")
+
+        if new_variants:
+            new_section = "\\VariantSimple=" + "".join(new_variants)
+            header = header.replace(variant_match.group(0), new_section)
+        else:
+            header = header.replace(variant_match.group(0), "")
+
+    lines[0] = header
+    return "\n".join(lines)
+
